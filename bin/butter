@@ -559,6 +559,41 @@ async function tasksCreate(args) {
   }
 }
 
+async function tasksUpdate(args) {
+  const projectId = args.project ?? loadConfig().defaultProject;
+  const taskId = args._[2];
+  const task = {};
+  const fields = {
+    title: "title",
+    state: "state",
+    type: "task_type",
+    priority: "priority",
+    description: "description",
+    assignee: "assignee_handle"
+  };
+  for (const [flag, field] of Object.entries(fields)) {
+    if (args[flag] !== undefined) task[field] = args[flag];
+  }
+
+  const values = Object.values(task);
+  if (!projectId || projectId === true || !taskId || !values.length || values.some((value) => typeof value !== "string")) {
+    console.error(`${colors.err}✗ Usage: butter tasks update <id> --project <id> [--state <state>] [--priority <priority>] [--type <type>] [--title <title>] [--description <text>] [--assignee <handle>]${colors.reset}`);
+    process.exit(1);
+  }
+
+  try {
+    const res = await request("PATCH", `/api/v1/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(taskId)}`, { task });
+    if (args.json) {
+      console.log(JSON.stringify(res, null, 2));
+      return;
+    }
+    console.log(`${colors.ok}✓ Updated Task #${res.id}:${colors.reset} ${colors.bold}${res.title}${colors.reset}`);
+  } catch (err) {
+    console.error(`${colors.err}✗ Failed to update task: ${err.message}${colors.reset}`);
+    process.exit(1);
+  }
+}
+
 async function buildsList(args) {
   const projectId = args.project || loadConfig().defaultProject;
   if (!projectId) {
@@ -1479,6 +1514,7 @@ async function main() {
     case "task":
       if (subcmd === "list" || !subcmd) return tasksList(args);
       if (subcmd === "create") return tasksCreate(args);
+      if (subcmd === "update") return tasksUpdate(args);
       break;
     case "builds":
     case "build":

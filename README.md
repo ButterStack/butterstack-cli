@@ -61,7 +61,10 @@ butter projects list [--json]
 ```
 butter tasks list --project <id> [--state <state>] [--type <type>] [--priority <priority>] [--assignee <handle>] [--limit <n>] [--json]
 butter tasks create "<title>" --project <id> [--type <type>] [--priority <priority>] [--description <text>] [--assignee <handle>]
+butter tasks update <id> --project <id> [--state <state>] [--priority <priority>] [--type <type>] [--title <title>] [--description <text>] [--assignee <handle>] [--json]
 ```
+
+Supply at least one field to update. For example, `butter tasks update 42 --state done --project 108` changes the state without changing the title, priority, or assignee.
 
 ### Builds
 
