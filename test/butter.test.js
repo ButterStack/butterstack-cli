@@ -379,7 +379,10 @@ test("F2 (real flow): auth login persists the token when granted scope matches w
 function startApiServer(routes) {
   const requests = createQueue();
   const server = http.createServer((req, res) => {
-    requests.push({ method: req.method, url: req.url });
+    let data = "";
+    req.setEncoding("utf8");
+    req.on("data", (chunk) => { data += chunk; });
+    req.on("end", () => requests.push({ method: req.method, url: req.url, body: data }));
     const key = `${req.method} ${req.url.split("?")[0]}`;
     const route = routes[key];
     const status = route ? route.status || 200 : 404;
@@ -684,6 +687,71 @@ test("#6: `projects show` for a missing project fails loudly", async () => {
     assert.equal(success, false);
     assert.ok(stderr.includes("Failed to show project"));
     assert.ok(stderr.includes("Project not found"), "the server's error should be surfaced");
+  } finally {
+    await stopCaptureServer(server);
+    rmHome(home);
+  }
+});
+
+// -- #10: update a task without sending creation defaults --------------------
+
+test("#10: tasks update patches only the supplied fields", async () => {
+  const home = mkHome();
+  const task = { id: 42, title: "Test build", state: "done" };
+  const { server, port, requests } = await startApiServer({
+    "PATCH /api/v1/projects/108/tasks/42": { body: task }
+  });
+  try {
+    writeCredentials(home, { host: `http://127.0.0.1:${port}` });
+    const result = await runButter(["tasks", "update", "42", "--state", "done", "--project", "108"], { home });
+    assert.equal(result.success, true, result.stderr);
+    assert.match(result.stdout, /Updated Task #42/);
+    assert.ok(result.stdout.includes(task.title));
+    assert.deepEqual(JSON.parse((await requests.pop(2000)).body), { task: { state: "done" } });
+
+    const json = await runButter([
+      "tasks", "update", "--json", "42", "--project", "108", "--title", task.title,
+      "--type", "bug", "--priority", "high", "--assignee", "lee", "--description="
+    ], { home });
+    assert.equal(json.success, true, json.stderr);
+    assert.deepEqual(JSON.parse(json.stdout), task);
+    assert.deepEqual(JSON.parse((await requests.pop(2000)).body), {
+      task: { title: task.title, task_type: "bug", priority: "high", assignee_handle: "lee", description: "" }
+    });
+  } finally {
+    await stopCaptureServer(server);
+    rmHome(home);
+  }
+});
+
+test("#10: tasks update requires an id, project and at least one field with a value", async () => {
+  const home = mkHome();
+  try {
+    for (const flags of [
+      ["--project", "108", "--state", "done"],
+      ["42", "--state", "done"],
+      ["42", "--project", "108"],
+      ["42", "--project", "108", "--state"]
+    ]) {
+      const result = await runButter(["tasks", "update", ...flags], { home });
+      assert.equal(result.success, false);
+      assert.ok(result.stderr.includes("Usage: butter tasks update"), result.stderr);
+    }
+  } finally {
+    rmHome(home);
+  }
+});
+
+test("#10: tasks update surfaces a missing task", async () => {
+  const home = mkHome();
+  const { server, port } = await startApiServer({
+    "PATCH /api/v1/projects/108/tasks/999": { status: 404, body: { error: "Task not found" } }
+  });
+  try {
+    writeCredentials(home, { host: `http://127.0.0.1:${port}` });
+    const result = await runButter(["tasks", "update", "999", "--project", "108", "--state", "done"], { home });
+    assert.equal(result.success, false);
+    assert.match(result.stderr, /Failed to update task: .*Task not found/);
   } finally {
     await stopCaptureServer(server);
     rmHome(home);
